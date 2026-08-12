@@ -1,0 +1,71 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: car-wash-postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: carwash
+      POSTGRES_PASSWORD: carwash_password
+      POSTGRES_DB: car_wash_erp
+
+    ports:
+      # Mapped to 5433 on the host to avoid clashing with a locally
+      # installed Postgres also listening on the default 5432.
+      - "5433:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U carwash -d car_wash_erp"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: car-wash-redis
+    restart: unless-stopped
+
+    ports:
+      # Mapped to 6380 on the host to avoid clashing with another local
+      # Redis also listening on the default 6379.
+      - "6380:6379"
+
+    volumes:
+      - redis_data:/data
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: car-wash-api
+    restart: unless-stopped
+
+    env_file:
+      - ./backend/.env
+
+    environment:
+      # Inside the compose network, services reach each other by name.
+      DATABASE_URL: postgresql://carwash:carwash_password@postgres:5432/car_wash_erp?schema=public
+      REDIS_URL: redis://redis:6379
+
+    ports:
+      - "4000:4000"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:

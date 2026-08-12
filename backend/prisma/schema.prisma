@@ -1,0 +1,82 @@
+// Car Wash ERP — Prisma schema
+// Phase 0 scope: Branch, User, AuditLog (auth + RBAC + audit).
+// Remaining domains (customers, vehicles, jobs, billing, etc.) are added
+// module-by-module per the build order in the blueprint (section 15).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// OWNER can see/act across branches; every other role is branch-scoped.
+enum Role {
+  OWNER
+  ADMIN
+  MANAGER
+  RECEPTION
+  STAFF
+  ACCOUNTANT
+}
+
+model Branch {
+  id        String   @id @default(cuid())
+  name      String
+  address   String?
+  phone     String?
+  logoUrl   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users     User[]
+  auditLogs AuditLog[]
+
+  @@map("branches")
+}
+
+model User {
+  id       String  @id @default(cuid())
+  branchId String
+  branch   Branch  @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  name         String
+  phone        String  @unique
+  passwordHash String
+  role         Role    @default(STAFF)
+  active       Boolean @default(true)
+
+  // Hash of the current refresh token so it can be rotated/revoked without
+  // storing the raw token (JWT access + refresh, refresh tokens rotated).
+  hashedRefreshToken String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  auditLogs AuditLog[]
+
+  @@map("users")
+}
+
+model AuditLog {
+  id       String  @id @default(cuid())
+  userId   String?
+  user     User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  branchId String?
+  branch   Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  action   String // e.g. "auth.login", "auth.logout", "user.create"
+  entity   String // e.g. "User", "Auth"
+  entityId String?
+  meta     Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([entity, entityId])
+  @@map("audit_logs")
+}
