@@ -1,3 +1,5 @@
+"use client";
+
 import { Download } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
@@ -9,7 +11,7 @@ import { ServiceMixChart } from "@/components/dashboard/service-mix-chart";
 import { RecentActivity } from "@/components/dashboard/recent-activity";
 import { UpcomingSalary } from "@/components/dashboard/upcoming-salary";
 import { NotificationsPanel } from "@/components/dashboard/notifications-panel";
-import { currentUser } from "@/lib/mock-data";
+import { useAuth } from "@/hooks/use-auth";
 import { MOCK_NOW } from "@/lib/clock";
 
 function greeting() {
@@ -20,7 +22,8 @@ function greeting() {
 }
 
 export default function DashboardPage() {
-  const firstName = currentUser.name.split(" ")[0];
+  const { user } = useAuth();
+  const displayName = user?.name?.trim() || "there";
   const today = new Date(MOCK_NOW).toLocaleDateString("en-IN", {
     weekday: "long",
     day: "numeric",
@@ -31,7 +34,7 @@ export default function DashboardPage() {
   return (
     <div>
       <PageHeader
-        title={`${greeting()}, ${firstName} 👋`}
+        title={`${greeting()}, ${displayName} 👋`}
         description={`${today} · Here's how Marine Drive is doing right now.`}
         actions={
           <Button variant="outline" size="sm" className="gap-1.5">
