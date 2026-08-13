@@ -108,7 +108,7 @@ export function Topbar() {
               </DropdownMenuLabel>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
-            <DropdownMenuItem>
+            <DropdownMenuItem render={<Link href="/profile" />}>
               <User /> Profile
             </DropdownMenuItem>
             <DropdownMenuItem render={<Link href="/settings" />}>
