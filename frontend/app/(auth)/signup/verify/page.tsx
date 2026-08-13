@@ -120,7 +120,7 @@ function VerifyForm() {
       setResending(false);
     }
   }
-
+console.log("OTP:", devCode);
   if (!phone) {
     return (
       <div className="flex min-h-dvh items-center justify-center p-6">
