@@ -67,6 +67,15 @@ export class AuthController {
     return this.auth.resendSignupOtp(dto.phone);
   }
 
+  /** Testing only — returns the OTP currently stored in Redis for this phone. */
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Post('signup/dev-code')
+  @HttpCode(HttpStatus.OK)
+  signupDevCode(@Body() dto: ResendOtpDto) {
+    return this.auth.peekSignupDevCode(dto.phone);
+  }
+
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('signup/verify')

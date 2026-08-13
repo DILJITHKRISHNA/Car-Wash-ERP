@@ -112,6 +112,11 @@ export class AuthService {
     return { phone, ...result };
   }
 
+  /** Testing helper — return the OTP currently in Redis for this phone. */
+  async peekSignupDevCode(phone: string): Promise<{ phone: string; devCode: string | null }> {
+    return { phone, devCode: await this.otp.peekDevCode(phone) };
+  }
+
   /**
    * POST /auth/signup/verify — checks the code, and only now creates the
    * User + branch attach + tokens. Same response shape as /auth/login.

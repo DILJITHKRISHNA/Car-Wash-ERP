@@ -17,6 +17,8 @@ export interface PendingSignup {
 
 interface StoredOtp extends PendingSignup {
   codeHash: string;
+  /** Plaintext code — testing only; omitted when OTP_EXPOSE_DEV_CODE is off. */
+  code?: string;
   attempts: number;
 }
 
@@ -55,11 +57,12 @@ function toPendingSignup(stored: StoredOtp): PendingSignup {
  * row is only created once the code checks out (auth.service.ts).
  *
  * No WhatsApp/SMS provider is configured yet (WHATSAPP_API_TOKEN is
- * blank), so delivery is stubbed: the code is logged server-side and, in
- * non-production, handed back to the caller so the UI can show it
- * directly. Swap `deliver()` for a real WhatsApp Business API / SMS call
- * once credentials exist (blueprint §10) — everything else (expiry,
- * attempt limiting, cooldown) stays the same.
+ * blank), so delivery is stubbed: the code is logged server-side and the
+ * plaintext is stored in Redis temporarily so the UI can show it while
+ * we test. Set OTP_EXPOSE_DEV_CODE=false (or configure WhatsApp) to stop
+ * returning codes in API responses. Swap `deliver()` for a real
+ * WhatsApp Business API / SMS call once credentials exist (blueprint
+ * §10) — everything else (expiry, attempt limiting, cooldown) stays.
  */
 @Injectable()
 export class OtpService {
@@ -70,8 +73,13 @@ export class OtpService {
     private readonly config: ConfigService,
   ) {}
 
-  private get isProduction(): boolean {
-    return this.config.get('NODE_ENV') === 'production';
+  /** Temporary testing aid — drop once WhatsApp/SMS delivery is live. */
+  private get shouldExposeDevCode(): boolean {
+    const override = this.config.get<string>('OTP_EXPOSE_DEV_CODE');
+    if (override === 'true') return true;
+    if (override === 'false') return false;
+    // Default: expose whenever no WhatsApp token is configured.
+    return !this.config.get<string>('WHATSAPP_API_TOKEN');
   }
 
   async requestOtp(
@@ -84,6 +92,9 @@ export class OtpService {
     const stored: StoredOtp = {
       ...pending,
       codeHash: hashCode(code),
+      // Plaintext kept only so testing UIs can surface the code while SMS
+      // isn't wired. Never rely on this for verification — that uses codeHash.
+      code: this.shouldExposeDevCode ? code : undefined,
       attempts: 0,
     };
     await this.redis.client.set(
@@ -102,7 +113,7 @@ export class OtpService {
 
     return {
       expiresInSeconds: OTP_TTL_SECONDS,
-      devCode: this.isProduction ? undefined : code,
+      devCode: this.shouldExposeDevCode ? code : undefined,
     };
   }
 
@@ -116,6 +127,19 @@ export class OtpService {
     if (!raw) return 'not_found';
     const pending = toPendingSignup(JSON.parse(raw) as StoredOtp);
     return this.requestOtp(pending);
+  }
+
+  /**
+   * Testing helper — reads the plaintext OTP currently stored in Redis
+   * for this phone (if expose mode is on). Does not regenerate or
+   * invalidate the code.
+   */
+  async peekDevCode(phone: string): Promise<string | null> {
+    if (!this.shouldExposeDevCode) return null;
+    const raw = await this.redis.client.get(otpKey(phone));
+    if (!raw) return null;
+    const stored = JSON.parse(raw) as StoredOtp;
+    return stored.code ?? null;
   }
 
   async verifyOtp(phone: string, code: string): Promise<VerifyOtpResult> {

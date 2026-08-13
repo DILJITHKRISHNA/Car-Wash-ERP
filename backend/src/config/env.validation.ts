@@ -32,6 +32,10 @@ export const envValidationSchema = Joi.object({
   WHATSAPP_API_TOKEN: Joi.string().allow('').optional(),
   WHATSAPP_PHONE_NUMBER_ID: Joi.string().allow('').optional(),
 
+  // Temporary testing aid — when true (or when WhatsApp isn't configured),
+  // signup OTP plaintext is returned in API responses / stored in Redis.
+  OTP_EXPOSE_DEV_CODE: Joi.string().valid('true', 'false').optional(),
+
   THROTTLE_TTL_MS: Joi.number().default(60000),
   THROTTLE_LIMIT: Joi.number().default(100),
   AUTH_THROTTLE_TTL_MS: Joi.number().default(60000),
