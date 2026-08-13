@@ -200,7 +200,7 @@ export default function SignupPage() {
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="name">Full name</Label>
+              <Label htmlFor="name">Username</Label>
               <div className="relative">
                 <UserIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
@@ -209,8 +209,9 @@ export default function SignupPage() {
                   autoFocus
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Your full name"
+                  placeholder="Choose a username"
                   className="pl-9"
+                  autoComplete="username"
                   required
                 />
               </div>
