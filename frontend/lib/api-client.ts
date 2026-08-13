@@ -81,7 +81,7 @@ export function refreshSession(): Promise<LoginResult | null> {
 export interface OtpRequestResult {
   phone: string;
   expiresInSeconds: number;
-  /** Only present outside production — no SMS/WhatsApp provider is wired up yet. */
+  /** Only present while OTP_EXPOSE_DEV_CODE / no WhatsApp — testing aid. */
   devCode?: string;
 }
 
@@ -115,6 +115,16 @@ export function startSignup(
 
 export function resendSignupOtp(phone: string): Promise<OtpRequestResult> {
   return postJson<OtpRequestResult>("/auth/signup/resend", { phone });
+}
+
+/** Testing helper — reads the plaintext OTP currently in Redis for this phone. */
+export function peekSignupDevCode(
+  phone: string,
+): Promise<{ phone: string; devCode: string | null }> {
+  return postJson<{ phone: string; devCode: string | null }>(
+    "/auth/signup/dev-code",
+    { phone },
+  );
 }
 
 /** Step 2 — verifying the code creates the account and logs it straight in. */

@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useAuth } from "@/hooks/use-auth";
-import { ApiError } from "@/lib/api-client";
+import { ApiError, peekSignupDevCode } from "@/lib/api-client";
 
 const CODE_LENGTH = 6;
 // Mirrors RESEND_COOLDOWN_SECONDS in backend/src/modules/auth/otp.service.ts —
@@ -49,6 +49,23 @@ function VerifyForm() {
   useEffect(() => {
     inputRefs.current[0]?.focus();
   }, []);
+
+  // Testing: if the URL lost ?devCode=, pull the plaintext OTP from Redis.
+  useEffect(() => {
+    if (!phone || devCode) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const result = await peekSignupDevCode(phone);
+        if (!cancelled && result.devCode) setDevCode(result.devCode);
+      } catch {
+        // Ignore — verify page still works if the user types the code manually.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [phone, devCode]);
 
   async function submitCode(code: string) {
     setError(null);
@@ -120,7 +137,7 @@ function VerifyForm() {
       setResending(false);
     }
   }
-console.log("OTP:", devCode);
+
   if (!phone) {
     return (
       <div className="flex min-h-dvh items-center justify-center p-6">
