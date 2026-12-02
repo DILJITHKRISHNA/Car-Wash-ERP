@@ -45,6 +45,14 @@ enum TimelineEventType {
   COMPLAINT
 }
 
+// Declaration order is the display order (list endpoints sort by this).
+enum ServiceCategory {
+  EXTERIOR
+  INTERIOR
+  DETAILING
+  ADD_ON
+}
+
 model Branch {
   id        String   @id @default(cuid())
   name      String
@@ -57,6 +65,7 @@ model Branch {
   users     User[]
   auditLogs AuditLog[]
   customers Customer[]
+  services  ServiceItem[]
 
   @@map("branches")
 }
@@ -167,4 +176,28 @@ model CustomerTimelineEvent {
 
   @@index([customerId, createdAt])
   @@map("customer_timeline_events")
+}
+
+// ---- Services catalog (blueprint §4.3) ----
+
+model ServiceItem {
+  id       String @id @default(cuid())
+  branchId String
+  branch   Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  name             String
+  category         ServiceCategory
+  price            Decimal         @db.Decimal(10, 2)
+  estimatedMinutes Int
+  requiredStaff    Int             @default(1)
+  // "Deleting" a service only sets this to false: past jobs keep pointing at
+  // it (and at the price they captured), and it can be switched back on.
+  active           Boolean         @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([branchId, name])
+  @@index([branchId, active])
+  @@map("service_items")
 }
