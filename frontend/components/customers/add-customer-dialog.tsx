@@ -20,10 +20,13 @@ export function AddCustomerDialog({
   open,
   onOpenChange,
   onCreate,
+  submitting = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreate: (input: NewCustomerInput) => void;
+  /** Resolves true when the customer was created, false if the request failed. */
+  onCreate: (input: NewCustomerInput) => Promise<boolean>;
+  submitting?: boolean;
 }) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -37,11 +40,17 @@ export function AddCustomerDialog({
     setIsVip(false);
   }
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!name.trim() || !phone.trim()) return;
-    onCreate({ name: name.trim(), phone: phone.trim(), place: place.trim(), isVip });
-    reset();
+    if (!name.trim() || !phone.trim() || submitting) return;
+    const created = await onCreate({
+      name: name.trim(),
+      phone: phone.trim(),
+      place: place.trim(),
+      isVip,
+    });
+    // Keep what was typed if the request failed, so nothing has to be re-entered.
+    if (created) reset();
   }
 
   return (
@@ -83,8 +92,8 @@ export function AddCustomerDialog({
             <Switch checked={isVip} onCheckedChange={setIsVip} />
           </div>
           <DialogFooter className="mt-1">
-            <Button type="submit" disabled={!name.trim() || !phone.trim()}>
-              Add customer
+            <Button type="submit" disabled={!name.trim() || !phone.trim() || submitting}>
+              {submitting ? "Adding…" : "Add customer"}
             </Button>
           </DialogFooter>
         </form>

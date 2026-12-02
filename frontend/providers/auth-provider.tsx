@@ -7,6 +7,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import * as api from "@/lib/api-client";
 import type { BackendUser, OtpRequestResult, SignupRole } from "@/lib/api-client";
 import type { AppUser } from "@/lib/types";
@@ -47,6 +48,7 @@ function toAppUser(user: BackendUser): AppUser {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AppUser | null>(null);
   const [status, setStatus] = useState<AuthStatus>("loading");
+  const queryClient = useQueryClient();
 
   // On mount, try to mint a fresh access token from the httpOnly refresh
   // cookie — this is what keeps the user signed in across a hard reload
@@ -78,9 +80,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(async (phone: string, password: string) => {
     const result = await api.login(phone, password);
+    queryClient.clear(); // never show a previous user's cached data
     setUser(toAppUser(result.user));
     setStatus("authenticated");
-  }, []);
+  }, [queryClient]);
 
   const startSignup = useCallback(
     (name: string, phone: string, password: string, role: SignupRole) =>
@@ -95,18 +98,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const verifySignup = useCallback(async (phone: string, code: string) => {
     const result = await api.verifySignup(phone, code);
+    queryClient.clear();
     setUser(toAppUser(result.user));
     setStatus("authenticated");
-  }, []);
+  }, [queryClient]);
 
   const logout = useCallback(async () => {
     try {
       await api.logout();
     } finally {
+      queryClient.clear(); // drop cached customers/vehicles with the session
       setUser(null);
       setStatus("unauthenticated");
     }
-  }, []);
+  }, [queryClient]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

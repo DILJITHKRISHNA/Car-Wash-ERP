@@ -51,15 +51,15 @@ export interface Customer {
   id: string;
   name: string;
   phone: string;
-  place: string;
+  place: string | null;
   customerType: "INDIVIDUAL" | "CORPORATE";
   isVip: boolean;
   discountPct: number;
-  notes?: string;
+  notes?: string | null;
   totalVisits: number;
   totalSpend: number;
   outstandingBalance: number;
-  lastVisit: string; // ISO date
+  lastVisit: string | null; // ISO date — null until the first completed wash
   waOptOut: boolean;
   avatarColor: string;
 }
@@ -72,6 +72,7 @@ export interface Vehicle {
   brand: string;
   model: string;
   color: string;
+  notes?: string | null;
 }
 
 export interface CustomerTimelineEvent {

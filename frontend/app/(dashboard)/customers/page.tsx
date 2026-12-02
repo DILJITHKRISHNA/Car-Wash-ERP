@@ -1,10 +1,13 @@
 "use client";
 
-import { Search, UserPlus, Star, Download } from "lucide-react";
+import { AlertCircle, Search, UserPlus, Star, Download } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
+import { PaginationBar } from "@/components/ui/pagination-bar";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Select,
   SelectContent,
@@ -16,6 +19,7 @@ import { CustomerTable } from "@/components/customers/customer-table";
 import { CustomerDrawer } from "@/components/customers/customer-drawer";
 import { AddCustomerDialog } from "@/components/customers/add-customer-dialog";
 import { useCustomerDirectory, type CustomerSort } from "@/features/customers/use-customer-directory";
+import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
 export default function CustomersPage() {
@@ -26,21 +30,36 @@ export default function CustomersPage() {
     setVipOnly,
     sort,
     setSort,
+    isFiltered,
     filtered,
+    total,
+    page,
+    setPage,
+    pageSize,
+    isLoading,
+    isFetching,
+    isError,
+    error,
+    refetch,
     openCustomer,
     setOpenCustomerId,
-    total,
+    details,
+    detailsLoading,
     addOpen,
     setAddOpen,
     addCustomer,
-    updateCustomer,
+    isAdding,
+    saveCustomer,
+    isSaving,
+    addVehicle,
+    isAddingVehicle,
   } = useCustomerDirectory();
 
   return (
     <div>
       <PageHeader
         title="Customers"
-        description={`${total} total · instant search by name, phone, or place`}
+        description={`${total} ${isFiltered ? "matching" : "total"} · instant search by name, phone, place, or vehicle number`}
         actions={
           <>
             <Button variant="outline" size="sm" className="gap-1.5">
@@ -61,7 +80,7 @@ export default function CustomersPage() {
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search name, phone, or place…"
+            placeholder="Search name, phone, place, or vehicle no…"
             className="pl-9"
           />
         </div>
@@ -91,11 +110,37 @@ export default function CustomersPage() {
       </div>
 
       <div className="rounded-2xl border border-border bg-card card-shadow">
-        {filtered.length === 0 ? (
+        {isLoading ? (
+          <div className="flex flex-col gap-3 p-4">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} className="h-11 w-full" />
+            ))}
+          </div>
+        ) : isError ? (
+          <div className="p-4">
+            <Alert variant="destructive">
+              <AlertCircle />
+              <AlertDescription className="flex items-center justify-between gap-3">
+                <span>
+                  {error instanceof ApiError
+                    ? error.message
+                    : "Couldn't load customers. Check your connection and try again."}
+                </span>
+                <Button size="sm" variant="outline" onClick={() => void refetch()}>
+                  Retry
+                </Button>
+              </AlertDescription>
+            </Alert>
+          </div>
+        ) : filtered.length === 0 ? (
           <EmptyState
             icon={UserPlus}
-            title="No customers match your search"
-            description="Try a different name, phone number, or place — or add a new customer to get started."
+            title={isFiltered ? "No customers match your search" : "No customers yet"}
+            description={
+              isFiltered
+                ? "Try a different name, phone number, place, or vehicle number — or add a new customer."
+                : "Add your first customer to get started — vehicles and washes build up from there."
+            }
             action={
               <Button onClick={() => setAddOpen(true)} className="gap-1.5">
                 <UserPlus className="size-4" />
@@ -104,16 +149,35 @@ export default function CustomersPage() {
             }
           />
         ) : (
-          <CustomerTable customers={filtered} onSelect={setOpenCustomerId} />
+          <>
+            <CustomerTable customers={filtered} onSelect={setOpenCustomerId} />
+            <PaginationBar
+              page={page}
+              pageSize={pageSize}
+              total={total}
+              onPageChange={setPage}
+              busy={isFetching}
+            />
+          </>
         )}
       </div>
 
       <CustomerDrawer
         customer={openCustomer}
+        details={details}
+        detailsLoading={detailsLoading}
         onClose={() => setOpenCustomerId(null)}
-        onSave={updateCustomer}
+        onSave={saveCustomer}
+        saving={isSaving}
+        onAddVehicle={addVehicle}
+        addingVehicle={isAddingVehicle}
       />
-      <AddCustomerDialog open={addOpen} onOpenChange={setAddOpen} onCreate={addCustomer} />
+      <AddCustomerDialog
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        onCreate={addCustomer}
+        submitting={isAdding}
+      />
     </div>
   );
 }

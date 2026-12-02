@@ -1,9 +1,14 @@
 "use client";
 
-import { Search, Car } from "lucide-react";
+import Link from "next/link";
+import { AlertCircle, Search, Car } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
+import { PaginationBar } from "@/components/ui/pagination-bar";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Select,
   SelectContent,
@@ -14,6 +19,7 @@ import {
 import { VehicleTable } from "@/components/vechicles/vehicle-table";
 import { VehicleDrawer } from "@/components/vechicles/vehicle-drawer";
 import { useVehicleDirectory, type VehicleTypeFilter } from "@/features/vechicles/use-vehicle-directory";
+import { ApiError } from "@/lib/api-client";
 
 const TYPES: { value: VehicleTypeFilter; label: string }[] = [
   { value: "ALL", label: "All types" },
@@ -31,17 +37,30 @@ export default function VehiclesPage() {
     setSearch,
     typeFilter,
     setTypeFilter,
+    isFiltered,
     filtered,
+    total,
+    page,
+    setPage,
+    pageSize,
+    isLoading,
+    isFetching,
+    isError,
+    error,
+    refetch,
     openVehicle,
     setOpenVehicleId,
-    total,
+    details,
+    detailsLoading,
+    saveVehicle,
+    isSaving,
   } = useVehicleDirectory();
 
   return (
     <div>
       <PageHeader
         title="Vehicles"
-        description={`${total} vehicles on file · search by reg number, brand, or owner`}
+        description={`${total} ${isFiltered ? "matching" : "vehicles on file"} · search by reg number, brand, or owner`}
       />
 
       <div className="mb-4 flex flex-col gap-2.5 sm:flex-row sm:items-center">
@@ -69,18 +88,65 @@ export default function VehiclesPage() {
       </div>
 
       <div className="rounded-2xl border border-border bg-card card-shadow">
-        {filtered.length === 0 ? (
+        {isLoading ? (
+          <div className="flex flex-col gap-3 p-4">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} className="h-11 w-full" />
+            ))}
+          </div>
+        ) : isError ? (
+          <div className="p-4">
+            <Alert variant="destructive">
+              <AlertCircle />
+              <AlertDescription className="flex items-center justify-between gap-3">
+                <span>
+                  {error instanceof ApiError
+                    ? error.message
+                    : "Couldn't load vehicles. Check your connection and try again."}
+                </span>
+                <Button size="sm" variant="outline" onClick={() => void refetch()}>
+                  Retry
+                </Button>
+              </AlertDescription>
+            </Alert>
+          </div>
+        ) : filtered.length === 0 ? (
           <EmptyState
             icon={Car}
-            title="No vehicles match your search"
-            description="Try a different registration number, brand, or owner name."
+            title={isFiltered ? "No vehicles match your search" : "No vehicles yet"}
+            description={
+              isFiltered
+                ? "Try a different registration number, brand, or owner name."
+                : "Vehicles are added from a customer's profile — open a customer and choose Add vehicle."
+            }
+            action={
+              !isFiltered ? (
+                <Button render={<Link href="/customers" />}>Go to customers</Button>
+              ) : undefined
+            }
           />
         ) : (
-          <VehicleTable vehicles={filtered} onSelect={setOpenVehicleId} />
+          <>
+            <VehicleTable vehicles={filtered} onSelect={setOpenVehicleId} />
+            <PaginationBar
+              page={page}
+              pageSize={pageSize}
+              total={total}
+              onPageChange={setPage}
+              busy={isFetching}
+            />
+          </>
         )}
       </div>
 
-      <VehicleDrawer vehicle={openVehicle} onClose={() => setOpenVehicleId(null)} />
+      <VehicleDrawer
+        vehicle={openVehicle}
+        details={details}
+        detailsLoading={detailsLoading}
+        onClose={() => setOpenVehicleId(null)}
+        onSave={saveVehicle}
+        saving={isSaving}
+      />
     </div>
   );
 }

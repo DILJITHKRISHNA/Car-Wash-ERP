@@ -9,14 +9,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { customerById } from "@/lib/mock-data";
-import type { Vehicle } from "@/lib/types";
+import type { VehicleWithOwner } from "@/lib/api/vehicles";
 
 export function VehicleTable({
   vehicles,
   onSelect,
 }: {
-  vehicles: Vehicle[];
+  vehicles: VehicleWithOwner[];
   onSelect: (id: string) => void;
 }) {
   return (
@@ -31,9 +30,7 @@ export function VehicleTable({
         </TableRow>
       </TableHeader>
       <TableBody>
-        {vehicles.map((v) => {
-          const owner = customerById.get(v.customerId);
-          return (
+        {vehicles.map((v) => (
             <TableRow key={v.id} onClick={() => onSelect(v.id)} className="cursor-pointer">
               <TableCell>
                 <div className="flex items-center gap-2.5">
@@ -44,12 +41,11 @@ export function VehicleTable({
                 </div>
               </TableCell>
               <TableCell className="text-muted-foreground">{v.brand} {v.model}</TableCell>
-              <TableCell className="hidden text-muted-foreground sm:table-cell">{owner?.name}</TableCell>
+              <TableCell className="hidden text-muted-foreground sm:table-cell">{v.owner.name}</TableCell>
               <TableCell className="hidden text-muted-foreground md:table-cell">{v.vehicleType}</TableCell>
               <TableCell className="hidden text-right text-muted-foreground lg:table-cell">{v.color}</TableCell>
             </TableRow>
-          );
-        })}
+        ))}
       </TableBody>
     </Table>
   );

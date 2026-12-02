@@ -1,113 +1,194 @@
 "use client";
 
 // Feature hook backing the Customers screen (app/(dashboard)/customers/page.tsx).
-// Owns search/filter state for the table, which customer's profile drawer is
-// open, and a local copy of the customer list so Add/Edit actually mutate
-// the table live — the same shape a real POST/PATCH /customers would return.
+// Search, VIP filter, sort and paging are all done by the API
+// (GET /customers); this hook owns the UI state around that, which
+// customer's profile drawer is open, and the add/edit mutations.
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { toast } from "sonner";
-import { customers as seedCustomers } from "@/lib/mock-data";
-import { MOCK_NOW } from "@/lib/clock";
-import type { Customer } from "@/lib/types";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { ApiError } from "@/lib/api-client";
+import {
+  createCustomer,
+  getCustomerProfile,
+  listCustomers,
+  updateCustomer,
+  type CustomerPatch,
+  type CustomerSort,
+  type NewCustomerInput,
+} from "@/lib/api/customers";
+import { createVehicle, type NewVehicleInput } from "@/lib/api/vehicles";
 
-export type CustomerSort = "recent" | "name" | "spend" | "outstanding";
+export type { CustomerSort, NewCustomerInput };
 
-const AVATAR_COLORS = [
-  "var(--chart-1)",
-  "var(--chart-2)",
-  "var(--chart-3)",
-  "var(--chart-4)",
-  "var(--chart-5)",
-];
+export const CUSTOMERS_PAGE_SIZE = 20;
 
-export interface NewCustomerInput {
-  name: string;
-  phone: string;
-  place: string;
-  isVip: boolean;
+function errorMessage(err: unknown): string {
+  return err instanceof ApiError
+    ? err.message
+    : "Couldn't reach the server. Check your connection and try again.";
 }
 
 export function useCustomerDirectory() {
-  const [customers, setCustomers] = useState<Customer[]>(seedCustomers);
-  const [search, setSearch] = useState("");
-  const [vipOnly, setVipOnly] = useState(false);
-  const [sort, setSort] = useState<CustomerSort>("recent");
+  const queryClient = useQueryClient();
+  const [search, setSearchState] = useState("");
+  const [vipOnly, setVipOnlyState] = useState(false);
+  const [sort, setSortState] = useState<CustomerSort>("recent");
+  const [page, setPage] = useState(1);
   const [openCustomerId, setOpenCustomerId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    let list = customers.filter((c) => {
-      if (vipOnly && !c.isVip) return false;
-      if (!q) return true;
-      return (
-        c.name.toLowerCase().includes(q) ||
-        c.phone.replace(/\s/g, "").includes(q.replace(/\s/g, "")) ||
-        c.place.toLowerCase().includes(q)
-      );
-    });
+  // Any change to what's being asked for starts again from the first page.
+  const setSearch = (v: string) => {
+    setSearchState(v);
+    setPage(1);
+  };
+  const setVipOnly = (v: boolean) => {
+    setVipOnlyState(v);
+    setPage(1);
+  };
+  const setSort = (v: CustomerSort) => {
+    setSortState(v);
+    setPage(1);
+  };
 
-    list = [...list].sort((a, b) => {
-      switch (sort) {
-        case "name":
-          return a.name.localeCompare(b.name);
-        case "spend":
-          return b.totalSpend - a.totalSpend;
-        case "outstanding":
-          return b.outstandingBalance - a.outstandingBalance;
-        default:
-          return new Date(b.lastVisit).getTime() - new Date(a.lastVisit).getTime();
-      }
-    });
+  const debouncedSearch = useDebouncedValue(search, 250);
 
-    return list;
-  }, [customers, search, vipOnly, sort]);
+  const list = useQuery({
+    queryKey: ["customers", { search: debouncedSearch, vipOnly, sort, page }],
+    queryFn: () =>
+      listCustomers({
+        search: debouncedSearch,
+        vip: vipOnly,
+        sort,
+        page,
+        limit: CUSTOMERS_PAGE_SIZE,
+      }),
+    placeholderData: keepPreviousData, // keep rows on screen while the next page/search loads
+  });
 
-  const openCustomer = customers.find((c) => c.id === openCustomerId) ?? null;
+  const profile = useQuery({
+    queryKey: ["customer", openCustomerId],
+    queryFn: () => getCustomerProfile(openCustomerId!),
+    enabled: !!openCustomerId,
+  });
 
-  function addCustomer(input: NewCustomerInput) {
-    const customer: Customer = {
-      id: `cu-new-${Date.now()}`,
-      name: input.name,
-      phone: input.phone,
-      place: input.place || "—",
-      customerType: "INDIVIDUAL",
-      isVip: input.isVip,
-      discountPct: input.isVip ? 10 : 0,
-      totalVisits: 0,
-      totalSpend: 0,
-      outstandingBalance: 0,
-      lastVisit: new Date(MOCK_NOW).toISOString(),
-      waOptOut: false,
-      avatarColor: AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)],
-    };
-    setCustomers((prev) => [customer, ...prev]);
-    setAddOpen(false);
-    toast.success("Customer added", { description: `${customer.name} · ${customer.phone}` });
-    setOpenCustomerId(customer.id);
+  const items = list.data?.items ?? [];
+  // The row from the table opens the drawer instantly; the full profile
+  // (vehicles, timeline, invoices) fills in behind it.
+  const openCustomer =
+    profile.data?.customer ?? items.find((c) => c.id === openCustomerId) ?? null;
+
+  const addMutation = useMutation({
+    mutationFn: createCustomer,
+    onSuccess: (customer) => {
+      void queryClient.invalidateQueries({ queryKey: ["customers"] });
+      setAddOpen(false);
+      setOpenCustomerId(customer.id);
+      toast.success("Customer added", {
+        description: `${customer.name} · ${customer.phone}`,
+      });
+    },
+    onError: (err) =>
+      toast.error("Couldn't add customer", { description: errorMessage(err) }),
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: CustomerPatch }) =>
+      updateCustomer(id, patch),
+    onSuccess: (customer) => {
+      void queryClient.invalidateQueries({ queryKey: ["customers"] });
+      void queryClient.invalidateQueries({ queryKey: ["customer", customer.id] });
+      toast.success("Customer updated");
+    },
+    onError: (err) =>
+      toast.error("Couldn't save changes", { description: errorMessage(err) }),
+  });
+
+  const addVehicleMutation = useMutation({
+    mutationFn: ({
+      customerId,
+      input,
+    }: {
+      customerId: string;
+      input: NewVehicleInput;
+    }) => createVehicle(customerId, input),
+    onSuccess: (vehicle) => {
+      void queryClient.invalidateQueries({ queryKey: ["customer", vehicle.customerId] });
+      void queryClient.invalidateQueries({ queryKey: ["vehicles"] });
+      toast.success("Vehicle added", { description: vehicle.regNumber });
+    },
+    onError: (err) =>
+      toast.error("Couldn't add vehicle", { description: errorMessage(err) }),
+  });
+
+  /** Resolves true on success so the form can clear itself only then. */
+  async function addCustomer(input: NewCustomerInput): Promise<boolean> {
+    try {
+      await addMutation.mutateAsync(input);
+      return true;
+    } catch {
+      return false; // toast already shown by onError
+    }
   }
 
-  function updateCustomer(id: string, patch: Partial<Customer>) {
-    setCustomers((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
-    toast.success("Customer updated");
+  async function addVehicle(
+    customerId: string,
+    input: NewVehicleInput,
+  ): Promise<boolean> {
+    try {
+      await addVehicleMutation.mutateAsync({ customerId, input });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function saveCustomer(id: string, patch: CustomerPatch) {
+    updateMutation.mutate({ id, patch });
   }
 
   return {
+    // filters
     search,
     setSearch,
     vipOnly,
     setVipOnly,
     sort,
     setSort,
-    filtered,
+    isFiltered: debouncedSearch.trim() !== "" || vipOnly,
+    // list
+    filtered: items,
+    total: list.data?.total ?? 0,
+    page,
+    setPage,
+    pageSize: CUSTOMERS_PAGE_SIZE,
+    isLoading: list.isLoading,
+    isFetching: list.isFetching,
+    isError: list.isError,
+    error: list.error,
+    refetch: list.refetch,
+    // drawer
     openCustomerId,
     setOpenCustomerId,
     openCustomer,
-    total: customers.length,
+    details: profile.data,
+    detailsLoading: profile.isLoading,
+    // actions
     addOpen,
     setAddOpen,
     addCustomer,
-    updateCustomer,
+    isAdding: addMutation.isPending,
+    saveCustomer,
+    isSaving: updateMutation.isPending,
+    addVehicle,
+    isAddingVehicle: addVehicleMutation.isPending,
   };
 }

@@ -8,6 +8,7 @@ import {
   Car,
   Clock,
   FileText,
+  Plus,
   Save,
   MessageCircle,
 } from "lucide-react";
@@ -23,29 +24,62 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
 import { AvatarChip } from "@/components/ui/avatar-chip";
 import { StatusPill } from "@/components/ui/status-pill";
+import { AddVehicleForm } from "@/components/customers/add-vehicle-form";
 import { invoiceStatusStyles } from "@/lib/status-styles";
-import { vehiclesByCustomer, customerTimeline, invoices } from "@/lib/mock-data";
-import { formatCurrency, formatDate, timeAgo } from "@/lib/format";
+import { formatCurrency, formatDate, timeAgoLive } from "@/lib/format";
 import type { Customer } from "@/lib/types";
+import type { CustomerPatch, CustomerProfile } from "@/lib/api/customers";
+import type { NewVehicleInput } from "@/lib/api/vehicles";
 
 export function CustomerDrawer({
   customer,
+  details,
+  detailsLoading,
   onClose,
   onSave,
+  saving,
+  onAddVehicle,
+  addingVehicle,
 }: {
   customer: Customer | null;
+  /** Vehicles, timeline and invoices — arrive after the drawer opens. */
+  details?: CustomerProfile;
+  detailsLoading: boolean;
   onClose: () => void;
-  onSave: (id: string, patch: Partial<Customer>) => void;
+  onSave: (id: string, patch: CustomerPatch) => void;
+  saving: boolean;
+  onAddVehicle: (customerId: string, input: NewVehicleInput) => Promise<boolean>;
+  addingVehicle: boolean;
 }) {
   return (
     <Sheet open={!!customer} onOpenChange={(o) => !o && onClose()}>
       <SheetContent className="w-full gap-0 overflow-y-auto p-0 sm:max-w-lg">
-        {/* Keyed on the customer id so the edit form's local state resets
-            cleanly whenever a different customer is opened, without an
-            effect syncing state from props. */}
-        {customer && <CustomerDrawerBody key={customer.id} customer={customer} onSave={onSave} />}
+        {/* Keyed on the customer id AND the saved values, so the edit form
+            resets when a different customer is opened and re-syncs after a
+            save (the server normalizes e.g. phone numbers) — without an
+            effect copying props into state. */}
+        {customer && (
+          <CustomerDrawerBody
+            key={[
+              customer.id,
+              customer.name,
+              customer.phone,
+              customer.place,
+              customer.isVip,
+              customer.notes,
+            ].join("|")}
+            customer={customer}
+            details={details}
+            detailsLoading={detailsLoading}
+            onSave={onSave}
+            saving={saving}
+            onAddVehicle={onAddVehicle}
+            addingVehicle={addingVehicle}
+          />
+        )}
       </SheetContent>
     </Sheet>
   );
@@ -53,29 +87,41 @@ export function CustomerDrawer({
 
 function CustomerDrawerBody({
   customer,
+  details,
+  detailsLoading,
   onSave,
+  saving,
+  onAddVehicle,
+  addingVehicle,
 }: {
   customer: Customer;
-  onSave: (id: string, patch: Partial<Customer>) => void;
+  details?: CustomerProfile;
+  detailsLoading: boolean;
+  onSave: (id: string, patch: CustomerPatch) => void;
+  saving: boolean;
+  onAddVehicle: (customerId: string, input: NewVehicleInput) => Promise<boolean>;
+  addingVehicle: boolean;
 }) {
   const [name, setName] = useState(customer.name);
   const [phone, setPhone] = useState(customer.phone);
-  const [place, setPlace] = useState(customer.place);
+  const [place, setPlace] = useState(customer.place ?? "");
   const [isVip, setIsVip] = useState(customer.isVip);
   const [notes, setNotes] = useState(customer.notes ?? "");
+  const [addingVehicleOpen, setAddingVehicleOpen] = useState(false);
 
-  const vehicles = vehiclesByCustomer.get(customer.id) ?? [];
-  const timeline = customerTimeline
-    .filter((t) => t.customerId === customer.id)
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  const customerInvoices = invoices.filter((i) => i.customerId === customer.id);
+  const vehicles = details?.vehicles ?? [];
+  const timeline = details?.timeline ?? [];
+  const customerInvoices = details?.invoices ?? [];
 
-  const dirty =
-    name !== customer.name ||
-    phone !== customer.phone ||
-    place !== customer.place ||
-    isVip !== customer.isVip ||
-    notes !== (customer.notes ?? "");
+  // Send only what actually changed — keeps the audit log meaningful and
+  // means a receptionist saving a note never trips the VIP/discount rule.
+  const patch: CustomerPatch = {};
+  if (name !== customer.name) patch.name = name;
+  if (phone !== customer.phone) patch.phone = phone;
+  if (place !== (customer.place ?? "")) patch.place = place;
+  if (isVip !== customer.isVip) patch.isVip = isVip;
+  if (notes !== (customer.notes ?? "")) patch.notes = notes;
+  const dirty = Object.keys(patch).length > 0;
 
   return (
     <>
@@ -96,7 +142,7 @@ function CustomerDrawerBody({
             <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
               <Phone className="size-3" /> {customer.phone}
               <span className="mx-0.5">·</span>
-              <MapPin className="size-3" /> {customer.place}
+              <MapPin className="size-3" /> {customer.place ?? "—"}
             </p>
           </div>
         </div>
@@ -126,10 +172,24 @@ function CustomerDrawerBody({
       <div className="flex flex-col gap-6 px-4 py-4">
         {/* Vehicles */}
         <div>
-          <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            <Car className="size-3.5" /> Vehicles
-          </h3>
-          {vehicles.length === 0 ? (
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <Car className="size-3.5" /> Vehicles
+            </h3>
+            {!addingVehicleOpen && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1 px-2 text-xs"
+                onClick={() => setAddingVehicleOpen(true)}
+              >
+                <Plus className="size-3.5" /> Add vehicle
+              </Button>
+            )}
+          </div>
+          {detailsLoading ? (
+            <Skeleton className="h-8 w-48" />
+          ) : vehicles.length === 0 && !addingVehicleOpen ? (
             <p className="text-sm text-muted-foreground">No vehicles on file yet.</p>
           ) : (
             <div className="flex flex-wrap gap-2">
@@ -144,6 +204,13 @@ function CustomerDrawerBody({
               ))}
             </div>
           )}
+          {addingVehicleOpen && (
+            <AddVehicleForm
+              onSubmit={(input) => onAddVehicle(customer.id, input)}
+              onCancel={() => setAddingVehicleOpen(false)}
+              submitting={addingVehicle}
+            />
+          )}
         </div>
 
         <Separator />
@@ -153,7 +220,9 @@ function CustomerDrawerBody({
           <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             <FileText className="size-3.5" /> Invoice history
           </h3>
-          {customerInvoices.length === 0 ? (
+          {detailsLoading ? (
+            <Skeleton className="h-8 w-full" />
+          ) : customerInvoices.length === 0 ? (
             <p className="text-sm text-muted-foreground">No invoices yet.</p>
           ) : (
             <div className="flex flex-col gap-2">
@@ -180,7 +249,9 @@ function CustomerDrawerBody({
           <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             <Clock className="size-3.5" /> Timeline
           </h3>
-          {timeline.length === 0 ? (
+          {detailsLoading ? (
+            <Skeleton className="h-10 w-full" />
+          ) : timeline.length === 0 ? (
             <p className="text-sm text-muted-foreground">No activity recorded yet.</p>
           ) : (
             <ul className="flex flex-col gap-3">
@@ -189,7 +260,7 @@ function CustomerDrawerBody({
                   <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary" />
                   <div className="min-w-0 flex-1">
                     <p className="text-foreground">{t.description}</p>
-                    <p className="text-xs text-muted-foreground">{timeAgo(t.createdAt)}</p>
+                    <p className="text-xs text-muted-foreground">{timeAgoLive(t.createdAt)}</p>
                   </div>
                 </li>
               ))}
@@ -244,11 +315,11 @@ function CustomerDrawerBody({
               </Button>
               <Button
                 className="flex-1 gap-1.5"
-                disabled={!dirty}
-                onClick={() => onSave(customer.id, { name, phone, place, isVip, notes })}
+                disabled={!dirty || saving}
+                onClick={() => onSave(customer.id, patch)}
               >
                 <Save className="size-4" />
-                Save changes
+                {saving ? "Saving…" : "Save changes"}
               </Button>
             </div>
           </div>

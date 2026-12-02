@@ -52,7 +52,7 @@ export function CustomerTable({
                   <span className="block truncate text-xs text-muted-foreground sm:hidden">
                     {c.phone}
                   </span>
-                  <span className="block truncate text-xs text-muted-foreground">{c.place}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{c.place ?? "—"}</span>
                 </div>
               </div>
             </TableCell>
@@ -61,7 +61,7 @@ export function CustomerTable({
               {c.totalVisits}
             </TableCell>
             <TableCell className="hidden text-muted-foreground lg:table-cell">
-              {formatDate(c.lastVisit)}
+              {c.lastVisit ? formatDate(c.lastVisit) : "—"}
             </TableCell>
             <TableCell
               className={cn(
