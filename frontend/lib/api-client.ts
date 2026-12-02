@@ -34,13 +34,13 @@ export class ApiError extends Error {
 async function parseErrorMessage(res: Response): Promise<string> {
   try {
     const body: unknown = await res.json();
-    if (
-      body &&
-      typeof body === "object" &&
-      "message" in body &&
-      typeof (body as { message: unknown }).message === "string"
-    ) {
-      return (body as { message: string }).message;
+    if (body && typeof body === "object" && "message" in body) {
+      const message = (body as { message: unknown }).message;
+      if (typeof message === "string") return message;
+      // Input-validation failures come back as a list of messages.
+      if (Array.isArray(message) && message.every((m) => typeof m === "string")) {
+        return message.join(". ");
+      }
     }
   } catch {
     // response wasn't JSON — fall through to the generic message below

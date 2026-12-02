@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 import {
+  AlertCircle,
   Building2,
   Sparkles,
   Users,
   MessageCircle,
   Percent,
   DatabaseBackup,
+  Plus,
   Save,
   CheckCircle2,
   Pencil,
@@ -17,9 +19,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { SectionCard } from "@/components/ui/section-card";
 import { AvatarChip } from "@/components/ui/avatar-chip";
+import { AddServiceDialog } from "@/components/settings/add-service-dialog";
+import { ApiError } from "@/lib/api-client";
 import {
   Select,
   SelectContent,
@@ -33,12 +40,20 @@ import type { AppUser } from "@/lib/types";
 const ROLES: AppUser["role"][] = ["OWNER", "ADMIN", "MANAGER", "RECEPTION", "STAFF", "ACCOUNTANT"];
 
 export default function SettingsPage() {
+  const [addServiceOpen, setAddServiceOpen] = useState(false);
   const {
     branchDraft,
     setBranchDraft,
     branchDirty,
     saveBranch,
     services,
+    servicesLoading,
+    servicesError,
+    refetchServices,
+    canManageCatalog,
+    addService,
+    isAddingService,
+    isSavingService,
     toggleService,
     updateServicePrice,
     users,
@@ -116,13 +131,81 @@ export default function SettingsPage() {
         </TabsContent>
 
         <TabsContent value="services">
-          <SectionCard title="Service catalog" description="Toggle availability or adjust pricing" noPadding>
-            <div className="flex flex-col divide-y divide-border">
-              {services.map((s) => (
-                <ServiceRow key={s.id} service={s} onToggle={toggleService} onPrice={updateServicePrice} />
-              ))}
-            </div>
+          <SectionCard
+            title="Service catalog"
+            description={
+              canManageCatalog
+                ? "Add services, toggle availability, or adjust pricing"
+                : "View-only — Owners, Admins and Managers can change the catalog"
+            }
+            noPadding
+            action={
+              canManageCatalog && (
+                <Button size="sm" className="gap-1.5" onClick={() => setAddServiceOpen(true)}>
+                  <Plus className="size-4" />
+                  Add service
+                </Button>
+              )
+            }
+          >
+            {servicesLoading ? (
+              <div className="flex flex-col gap-3 px-4 py-2">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <Skeleton key={i} className="h-10 w-full" />
+                ))}
+              </div>
+            ) : servicesError ? (
+              <div className="px-4 py-2">
+                <Alert variant="destructive">
+                  <AlertCircle />
+                  <AlertDescription className="flex items-center justify-between gap-3">
+                    <span>
+                      {servicesError instanceof ApiError
+                        ? servicesError.message
+                        : "Couldn't load services. Check your connection and try again."}
+                    </span>
+                    <Button size="sm" variant="outline" onClick={() => void refetchServices()}>
+                      Retry
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              </div>
+            ) : services.length === 0 ? (
+              <div className="px-4 py-2">
+                <EmptyState
+                  icon={Sparkles}
+                  title="No services yet"
+                  description="Add the washes and extras you offer — they show up in the New Wash picker."
+                  action={
+                    canManageCatalog ? (
+                      <Button className="gap-1.5" onClick={() => setAddServiceOpen(true)}>
+                        <Plus className="size-4" />
+                        Add service
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              </div>
+            ) : (
+              <div className="flex flex-col divide-y divide-border">
+                {services.map((s) => (
+                  <ServiceRow
+                    key={s.id}
+                    service={s}
+                    onToggle={toggleService}
+                    onPrice={updateServicePrice}
+                    disabled={!canManageCatalog || isSavingService}
+                  />
+                ))}
+              </div>
+            )}
           </SectionCard>
+          <AddServiceDialog
+            open={addServiceOpen}
+            onOpenChange={setAddServiceOpen}
+            onCreate={addService}
+            submitting={isAddingService}
+          />
         </TabsContent>
 
         <TabsContent value="users">
@@ -214,48 +297,77 @@ function ServiceRow({
   service,
   onToggle,
   onPrice,
+  disabled,
 }: {
   service: import("@/lib/types").ServiceItem;
-  onToggle: (id: string) => void;
+  onToggle: (id: string, active: boolean) => void;
   onPrice: (id: string, price: number) => void;
+  disabled: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [price, setPrice] = useState(String(service.price));
 
+  const priceNum = Number(price);
+  // 0 is a valid price (free add-on); blanks, negatives and >2 decimals are not.
+  const priceValid =
+    price.trim() !== "" &&
+    Number.isFinite(priceNum) &&
+    priceNum >= 0 &&
+    Math.round(priceNum * 100) === priceNum * 100;
+
+  function savePrice() {
+    if (!priceValid) return;
+    if (priceNum !== service.price) onPrice(service.id, priceNum);
+    setEditing(false);
+  }
+
   return (
-    <div className="flex items-center gap-3 px-4 py-3">
+    <div className={`flex items-center gap-3 px-4 py-3 ${service.active ? "" : "opacity-60"}`}>
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium text-foreground">{service.name}</p>
-        <p className="text-xs text-muted-foreground">{service.category} · {service.estimatedMinutes} min</p>
+        <p className="text-xs text-muted-foreground">
+          {service.category} · {service.estimatedMinutes} min
+          {!service.active && " · switched off"}
+        </p>
       </div>
       {editing ? (
         <div className="flex items-center gap-1.5">
           <Input
             className="h-8 w-24"
             type="number"
+            min={0}
+            step="0.01"
             value={price}
             onChange={(e) => setPrice(e.target.value)}
+            onFocus={(e) => e.target.select()} // typing replaces the old price
+            onKeyDown={(e) => {
+              if (e.key === "Enter") savePrice();
+              if (e.key === "Escape") setEditing(false);
+            }}
+            aria-invalid={!priceValid}
             autoFocus
           />
-          <Button
-            size="sm"
-            onClick={() => {
-              onPrice(service.id, Number(price) || service.price);
-              setEditing(false);
-            }}
-          >
+          <Button size="sm" disabled={!priceValid} onClick={savePrice}>
             Save
           </Button>
         </div>
       ) : (
         <button
-          onClick={() => setEditing(true)}
-          className="flex items-center gap-1 text-sm font-medium text-foreground hover:text-primary"
+          onClick={() => {
+            setPrice(String(service.price));
+            setEditing(true);
+          }}
+          disabled={disabled}
+          className="flex items-center gap-1 text-sm font-medium text-foreground hover:text-primary disabled:cursor-not-allowed disabled:hover:text-foreground"
         >
-          ₹{service.price} <Pencil className="size-3 text-muted-foreground" />
+          ₹{service.price} {!disabled && <Pencil className="size-3 text-muted-foreground" />}
         </button>
       )}
-      <Switch checked={service.active} onCheckedChange={() => onToggle(service.id)} />
+      <Switch
+        checked={service.active}
+        disabled={disabled}
+        onCheckedChange={(checked) => onToggle(service.id, checked)}
+      />
     </div>
   );
 }
